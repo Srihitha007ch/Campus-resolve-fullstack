@@ -14,8 +14,8 @@ const sections = {
 };
 
 // --- Initialization ---
-document.addEventListener('DOMContentLoaded', () => {
-    loadMockData();
+document.addEventListener('DOMContentLoaded', async () => {
+    await fetchComplaints();
     
     // Splash screen logic
     setTimeout(() => {
@@ -26,31 +26,19 @@ document.addEventListener('DOMContentLoaded', () => {
     setupEventListeners();
 });
 
-function loadMockData() {
-    const storedComplaints = localStorage.getItem('cr_complaints');
-    if (storedComplaints) {
-        complaints = JSON.parse(storedComplaints);
-    } else {
-        // Add some dummy data
-        complaints = [
-            {
-                id: generateId(),
-                title: "Wi-Fi not working in Hostel B",
-                desc: "The wifi connection in the 3rd floor of Hostel B has been down for 2 days.",
-                category: "Hostel",
-                status: "Pending",
-                date: new Date().toISOString(),
-                userId: "test_student",
-                anonymous: false,
-                feedback: null
-            }
-        ];
-        saveComplaints();
+async function fetchComplaints() {
+    try {
+        const response = await fetch('/api/complaints');
+        if (response.ok) {
+            complaints = await response.json();
+        } else {
+            console.error("Failed to fetch complaints");
+            complaints = [];
+        }
+    } catch (e) {
+        console.error("Error connecting to backend:", e);
+        complaints = [];
     }
-}
-
-function saveComplaints() {
-    localStorage.setItem('cr_complaints', JSON.stringify(complaints));
 }
 
 function generateId() {
@@ -380,7 +368,7 @@ function getStatusColor(status) {
 }
 
 // --- New Complaint ---
-function handleNewComplaint(e) {
+async function handleNewComplaint(e) {
     e.preventDefault();
     const category = document.getElementById('selected-category').value;
     if (!category) {
@@ -405,18 +393,28 @@ function handleNewComplaint(e) {
         date: new Date().toISOString(),
         userId: currentUser.email,
         anonymous,
-        hasAttachment: hasFile,
-        feedback: null
+        hasAttachment: hasFile
     };
 
-    complaints.push(newC);
-    saveComplaints();
-    
-    document.getElementById('new-complaint-form').reset();
-    document.querySelectorAll('.category-card').forEach(c => c.classList.remove('selected'));
-    
-    showNotification("Complaint submitted successfully!", "success");
-    goBackToDashboard();
+    try {
+        const response = await fetch('/api/complaints', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(newC)
+        });
+
+        if (response.ok) {
+            await fetchComplaints();
+            document.getElementById('new-complaint-form').reset();
+            document.querySelectorAll('.category-card').forEach(c => c.classList.remove('selected'));
+            showNotification("Complaint submitted successfully!", "success");
+            goBackToDashboard();
+        } else {
+            showNotification("Failed to submit complaint", "error");
+        }
+    } catch (e) {
+        showNotification("Connection error", "error");
+    }
 }
 
 // --- Complaint Details ---
@@ -483,27 +481,48 @@ function viewComplaint(id) {
     navigateTo('complaint-details-screen');
 }
 
-function updateComplaintStatus() {
+async function updateComplaintStatus() {
     const newStatus = document.getElementById('admin-update-status').value;
-    const c = complaints.find(x => x.id === currentViewComplaintId);
-    if (c) {
-        c.status = newStatus;
-        saveComplaints();
-        showNotification("Status updated to " + newStatus, "success");
-        viewComplaint(currentViewComplaintId); // refresh view
+    
+    try {
+        const response = await fetch(`/api/complaints/${currentViewComplaintId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+        });
+
+        if (response.ok) {
+            await fetchComplaints();
+            showNotification("Status updated to " + newStatus, "success");
+            viewComplaint(currentViewComplaintId); // refresh view
+        } else {
+            showNotification("Failed to update status", "error");
+        }
+    } catch (e) {
+        showNotification("Connection error", "error");
     }
 }
 
-function submitFeedback() {
+async function submitFeedback() {
     const text = document.getElementById('feedback-text').value;
     const rating = document.querySelector('.star-rating').dataset.currentVal || 5;
     
-    const c = complaints.find(x => x.id === currentViewComplaintId);
-    if (c) {
-        c.feedback = { rating, text };
-        saveComplaints();
-        showNotification("Feedback submitted. Thank you!", "success");
-        viewComplaint(currentViewComplaintId); // refresh
+    try {
+        const response = await fetch(`/api/complaints/${currentViewComplaintId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ feedback: { rating: parseInt(rating), text } })
+        });
+
+        if (response.ok) {
+            await fetchComplaints();
+            showNotification("Feedback submitted. Thank you!", "success");
+            viewComplaint(currentViewComplaintId); // refresh
+        } else {
+            showNotification("Failed to submit feedback", "error");
+        }
+    } catch (e) {
+        showNotification("Connection error", "error");
     }
 }
 
